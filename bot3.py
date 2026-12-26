@@ -66,7 +66,7 @@ def is_subscribed(uid):
         print(f"خطأ في التحقق من الاشتراك: {e}")
         return False
 
-async def solve_platform(student_code, password, platform_url, chat_id=None, message_id=None):
+async def solve_platform(student_code, password, platform_url, chat_id=None, message_id=None, subject="js"):
     def update_status(text):
         if chat_id and message_id:
             try:
@@ -87,76 +87,80 @@ async def solve_platform(student_code, password, platform_url, chat_id=None, mes
             await page.goto(platform_url, wait_until="networkidle")
             await page.wait_for_timeout(3000)
 
-            # لو ظهرت صفحة اختيار البوابة، اضغط على Learning Login
+            # 1. لو صفحة اختيار البوابة ظهرت، اضغط Learning Login
             try:
-                learning_btn = await page.query_selector('a:has-text("Learning Login"), button:has-text("Learning Login"), a:has-text("تسجيل الدخول للتعلم")')
+                learning_btn = await page.query_selector('a:has-text("Learning Login"), button:has-text("Learning Login"), a:has-text("تسجيل الدخول للتعلم"), div:has-text("Learning Login")')
                 if learning_btn:
                     update_status("🚪 **جاري اختيار بوابة التعلم...**")
                     await learning_btn.click()
                     await page.wait_for_load_state("networkidle")
                     await page.wait_for_timeout(3000)
-            except Exception:
-                pass
+            except Exception as e:
+                print("Learning btn error:", e)
 
+            # 2. إدخال الكود والباسورد
             update_status("🔑 **جاري إدخال الكود والباسورد...**")
+            await page.wait_for_selector('input[type="text"]', timeout=15000)
             await page.fill('input[type="text"]', student_code)
             await page.fill('input[type="password"]', password)
 
+            # 3. الضغط على زر الدخول
             update_status("🚪 **جاري الضغط على زر الدخول...**")
             await page.click('button:has-text("Login"), button:has-text("تسجيل الدخول"), button:has-text("يلا بينا"), button:has-text("دخول"), button[type="submit"]')
             await page.wait_for_load_state("networkidle")
             await page.wait_for_timeout(4000)
 
+            # 4. اختيار المادة (JavaScript / Python)
+            update_status("📚 **جاري اختيار المادة...**")
+            try:
+                if subject == "py":
+                    subject_btn = await page.query_selector('div:has-text("Python"), a:has-text("Python"), button:has-text("Python")')
+                else:
+                    subject_btn = await page.query_selector('div:has-text("JavaScript"), a:has-text("JavaScript"), button:has-text("JavaScript")')
+                if subject_btn:
+                    await subject_btn.click()
+                    await page.wait_for_load_state("networkidle")
+                    await page.wait_for_timeout(3000)
+            except Exception as e:
+                print("Subject btn error:", e)
+
+            # 5. بدء الدرس
+            update_status("📖 **جاري فتح الدرس...**")
+            try:
+                start_btn = await page.query_selector('button:has-text("ابدأ"), a:has-text("ابدأ"), div:has-text("ابدأ")')
+                if start_btn:
+                    await start_btn.click()
+                    await page.wait_for_load_state("networkidle")
+                    await page.wait_for_timeout(3000)
+            except Exception as e:
+                print("Start btn error:", e)
+
+            # 6. حلقة حل الأسئلة
             solved = 0
             for attempt in range(30):
                 await page.wait_for_timeout(2500)
                 update_status(f"🔄 **جاري فحص الصفحة...**\n✅ تم حل: **{solved}** سؤال")
 
-                choices = await page.query_selector_all('.choice, .option, [class*="choice"], [class*="option"], button[class*="answer"], .answer-btn, .option-btn')
-                if choices:
-                    question_el = await page.query_selector('.question-text, .question, h2, h3, [class*="question"]')
-                    question = (await question_el.inner_text()).strip() if question_el else ""
-                    choices_text = []
-                    for ch in choices:
-                        try:
-                            choices_text.append((await ch.inner_text()).strip())
-                        except:
-                            pass
-                    if choices_text:
-                        update_status(f"🤖 **جاري سؤال الذكاء الاصطناعي...**\n(السؤال رقم {solved + 1})")
-                        prompt = f"السؤال: {question}\n\nالاختيارات:\n" + "\n".join([f"{chr(65+i)}) {c}" for i, c in enumerate(choices_text)]) + "\n\nاختر الإجابة الصحيحة. اكتب الحرف فقط (A أو B أو C أو D)."
-                        resp = await asyncio.to_thread(model.generate_content, prompt)
-                        answer_letter = resp.text.strip().upper()[0]
-                        index = ord(answer_letter) - 65
-                        if 0 <= index < len(choices):
-                            await choices[index].click()
-                            await page.wait_for_timeout(1000)
-                            submit = await page.query_selector('button:has-text("راجع إجابتي"), button:has-text("تأكيد"), button:has-text("التالي"), button:has-text("Next"), button[type="submit"]')
-                            if submit:
-                                await submit.click()
-                                solved += 1
-                                update_status(f"✅ **تم حل السؤال رقم {solved}!**\n⏳ جاري الانتقال للسؤال التالي...")
-                                await page.wait_for_timeout(2000)
-                                continue
+                # محاولة قراءة السؤال والإجابة
+                body_text = await page.inner_text("body")
+                prompt = f"أجب عن السؤال التالي بإجابة قصيرة فقط بدون شرح:\n{body_text[-1500:]}"
+                resp = await asyncio.to_thread(model.generate_content, prompt)
+                answer = resp.text.strip()
 
+                # ندور على خانة إجابة أو محرر كود
                 code_el = await page.query_selector('textarea, .code-editor, [class*="code"], input[type="text"]')
                 if code_el:
-                    update_status(f"💻 **جاري حل سؤال برمجي...**\n(تم حل {solved})")
-                    body_text = await page.inner_text("body")
-                    prompt = f"أجب عن السؤال التالي بإجابة قصيرة فقط بدون شرح:\n{body_text[-1500:]}"
-                    resp = await asyncio.to_thread(model.generate_content, prompt)
-                    answer = resp.text.strip()
                     await code_el.fill(answer)
                     submit = await page.query_selector('button:has-text("تشغيل الكود"), button:has-text("تنفيذ"), button:has-text("تأكيد"), button:has-text("Submit"), button[type="submit"]')
                     if submit:
                         await submit.click()
                         solved += 1
-                        update_status(f"✅ **تم إرسال كود السؤال رقم {solved}!**")
+                        update_status(f"✅ **تم إرسال الإجابة رقم {solved}!**")
                         await page.wait_for_timeout(2000)
                         continue
                 break
 
-            return f"✅ **خلصت الجلسة!**\nتم حل **{solved}** سؤال على المنصة."
+            return f"✅ **خلصت الجلسة!**\nتم حل **{solved}** سؤال على Qureo Learning."
         except Exception as e:
             return f"❌ **خطأ أثناء الحل:**\n`{e}`"
         finally:
@@ -426,14 +430,17 @@ def login_steps(m):
         try: bot.delete_message(m.chat.id, m.message_id)
         except Exception: pass
         del user_states[uid]
+        
         platform_url = PLATFORMS.get(u.get("platform", "qureo"), PLATFORMS["qureo"])
+        subject = "py" if "بايثون" in u.get("sub", "") else "js"
+        
         status_msg = bot.send_message(
             m.chat.id,
             f"✅ **تم استلام بياناتك وحذف الباسورد!**\n📚 القسم: {sec}\n🔢 كود الطالب: `{u['code']}`\n💰 المتبقي: **{bal_txt}**\n⏳ جاري الدخول إلى المنصة وحل الأسئلة...",
             parse_mode="Markdown",
             reply_markup=back_btn()
         )
-        result_text = asyncio.run(solve_platform(u["code"], password_text, platform_url, m.chat.id, status_msg.message_id))
+        result_text = asyncio.run(solve_platform(u["code"], password_text, platform_url, m.chat.id, status_msg.message_id, subject))
         try:
             bot.edit_message_text(result_text, m.chat.id, status_msg.message_id, parse_mode="Markdown", reply_markup=back_btn())
         except Exception:
