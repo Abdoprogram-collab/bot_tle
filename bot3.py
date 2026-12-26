@@ -87,6 +87,15 @@ async def solve_platform(student_code, password, platform_url, chat_id=None, mes
             await page.goto(platform_url, wait_until="networkidle")
             await page.wait_for_timeout(2000)
 
+            # === طباعة محتوى الصفحة في الـ Logs ===
+            try:
+                body = await page.inner_text("body")
+                print("=== PAGE CONTENT (BEFORE CLICK) ===")
+                print(body[:2000])
+                print("=== END PAGE CONTENT ===")
+            except Exception as e:
+                print("Failed to get body:", e)
+
             # 1. الضغط على زرار Learning Login بأي طريقة
             try:
                 update_status("🚪 **جاري اختيار بوابة التعلم...**")
@@ -99,7 +108,6 @@ async def solve_platform(student_code, password, platform_url, chat_id=None, mes
                             break
                     except Exception:
                         pass
-                # لو لسه مفيش input، نجرب نضغط على أي عنصر فيه الكلمة
                 inputs = await page.query_selector_all('input')
                 if not inputs:
                     await page.evaluate('''() => {
@@ -110,6 +118,15 @@ async def solve_platform(student_code, password, platform_url, chat_id=None, mes
                     await page.wait_for_timeout(2000)
             except Exception as e:
                 print("Learning btn error:", e)
+
+            # === طباعة محتوى الصفحة بعد الضغط ===
+            try:
+                body2 = await page.inner_text("body")
+                print("=== PAGE CONTENT (AFTER CLICK) ===")
+                print(body2[:2000])
+                print("=== END PAGE CONTENT 2 ===")
+            except Exception as e:
+                print("Failed to get body2:", e)
 
             # 2. استنى صفحة اللوجين تظهر
             await page.wait_for_timeout(2000)
@@ -190,6 +207,12 @@ async def solve_platform(student_code, password, platform_url, chat_id=None, mes
 
             return f"✅ **خلصت الجلسة!**\nتم حل **{solved}** سؤال على Qureo Learning."
         except Exception as e:
+            # حفظ لقطة شاشة عند الخطأ
+            try:
+                await page.screenshot(path="error_screen.png")
+                print("Screenshot saved as error_screen.png")
+            except Exception as e2:
+                print("Failed to save screenshot:", e2)
             return f"❌ **خطأ أثناء الحل:**\n`{e}`"
         finally:
             await browser.close()
