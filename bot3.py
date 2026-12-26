@@ -21,7 +21,7 @@ if GEMINI_KEY:
 else:
     model = None
 
-SPRIX_URL = "https://spx-learning-square.com"
+SPRIX_URL = "https://egy.app.spx-learning-square.com/login"
 
 def load_db():
     if os.path.exists(DB_FILE):
@@ -87,13 +87,14 @@ async def solve_financial(student_code, password, chat_id=None, message_id=None)
             update_status("🔑 **جاري إدخال الكود والباسورد...**")
             await page.wait_for_selector('input', timeout=20000)
             inputs = await page.query_selector_all('input')
-            text_inputs = [i for i in inputs if (await i.get_attribute('type')) in [None, 'text', 'email', 'number']]
+            text_inputs = [i for i in inputs if (await i.get_attribute('type')) in [None, 'text', 'email', 'number', 'tel']]
             pass_inputs = [i for i in inputs if (await i.get_attribute('type')) == 'password']
 
-            if text_inputs:
-                await text_inputs[0].fill(student_code)
-            if pass_inputs:
-                await pass_inputs[0].fill(password)
+            if not text_inputs or not pass_inputs:
+                return "❌ لم يتم العثور على خانات الدخول."
+
+            await text_inputs[0].fill(student_code)
+            await pass_inputs[0].fill(password)
 
             # 2. الضغط على زرار "يلا بينا!" أو الدخول
             update_status("🚪 **جاري الضغط على زر الدخول...**")
@@ -101,20 +102,20 @@ async def solve_financial(student_code, password, chat_id=None, message_id=None)
                 const btns = Array.from(document.querySelectorAll('button, a, div'));
                 const target = btns.find(el => {
                     const t = (el.innerText || "").trim();
-                    return t.includes("يلا بينا") || t.includes("تسجيل الدخول") || t.includes("دخول");
+                    return t.includes("يلا بينا") || t.includes("تسجيل الدخول") || t.includes("دخول") || t.includes("Login");
                 });
                 if (target) target.click();
             }''')
             await page.wait_for_load_state("networkidle")
-            await page.wait_for_timeout(4000)
+            await page.wait_for_timeout(5000)
 
-            # 3. الضغط على "كمل التعلم" أو "ابدأ" لو ظهر
+            # 3. الدخول إلى الثقافة المالية (كمل التعلم / ابدأ)
             update_status("📚 **جاري الدخول إلى الثقافة المالية...**")
             await page.evaluate('''() => {
                 const els = Array.from(document.querySelectorAll('button, a, div'));
                 const target = els.find(el => {
                     const t = (el.innerText || "").trim();
-                    return t.includes("كمل التعلم") || t.includes("ابدأ") || t.includes("المنهج الدراسي");
+                    return t.includes("كمل التعلم") || t.includes("الثقافة المالية") || t.includes("ابدأ");
                 });
                 if (target) target.click();
             }''')
@@ -129,20 +130,19 @@ async def solve_financial(student_code, password, chat_id=None, message_id=None)
                 # استخراج نص السؤال والاختيارات
                 question_data = await page.evaluate('''() => {
                     const bodyText = document.body.innerText;
-                    // محاولة قراءة نص السؤال والخيارات
                     const options = [];
-                    // البحث عن عناصر الخيارات A, B, C, D
+                    // الخيارات غالباً بتبدأ بـ A / B / C / D
                     document.querySelectorAll('div, button, label').forEach(el => {
                         const t = (el.innerText || "").trim();
-                        if (/^[A-D]\s*[\)\.\-]/.test(t) || /^[A-D]\b/.test(t)) {
+                        if (/^[A-D]\s*[\)\.\-]/.test(t) && t.length > 2 && t.length < 300) {
                             options.push(t);
                         }
                     });
-                    return { body: bodyText.slice(-1500), options: [...new Set(options)].slice(0, 4) };
+                    return { body: bodyText.slice(-2000), options: [...new Set(options)].slice(0, 4) };
                 }''')
 
                 options_text = "\n".join(question_data['options']) if question_data['options'] else "استخرج الاختيارات من النص"
-                prompt = f"""هذا سؤال اختيار من متعدد في مادة الثقافة المالية. 
+                prompt = f"""هذا سؤال اختيار من متعدد في مادة الثقافة المالية.
 نص الصفحة/السؤال:
 {question_data['body']}
 
@@ -153,17 +153,15 @@ async def solve_financial(student_code, password, chat_id=None, message_id=None)
 
                 resp = await asyncio.to_thread(model.generate_content, prompt)
                 raw_ans = resp.text.strip().upper()
-                # استخراج أول حرف A-D
                 ans_letter = next((ch for ch in raw_ans if ch in "ABCD"), "A")
 
                 # الضغط على الخيار الصحيح
                 update_status(f"🤖 **تم اختيار الإجابة ({ans_letter})...**\n✅ تم حل: **{solved}**")
                 clicked_opt = await page.evaluate('''(letter) => {
                     const all = Array.from(document.querySelectorAll('div, button, label, li'));
-                    // نبحث عن العنصر اللي يبدأ بالحرف أو يحتوي على الحرف كخيار
                     for (const el of all) {
                         const t = (el.innerText || "").trim();
-                        if (new RegExp('^' + letter + '[\\\\s\\\\)\\\\.\\\\-]').test(t) || t === letter) {
+                        if (new RegExp('^' + letter + '[\\\\s\\\\)\\\\.\\\\-]').test(t) && t.length < 300) {
                             el.click();
                             return t.slice(0, 100);
                         }
@@ -173,7 +171,7 @@ async def solve_financial(student_code, password, chat_id=None, message_id=None)
                 print("Clicked option:", clicked_opt)
                 await page.wait_for_timeout(1500)
 
-                # الضغط على "راجع إجابتي" أو "تأكيد إجابتي"
+                # الضغط على "راجع إجابتي" أو "تأكيد" أو "التالي"
                 await page.evaluate('''() => {
                     const els = Array.from(document.querySelectorAll('button, div, a'));
                     const target = els.find(el => {
@@ -450,7 +448,6 @@ def login_steps(m):
             parse_mode="Markdown",
             reply_markup=back_btn()
         )
-        # تشغيل محلل الثقافة المالية
         result_text = asyncio.run(solve_financial(u["code"], password_text, m.chat.id, status_msg.message_id))
         try:
             bot.edit_message_text(result_text, m.chat.id, status_msg.message_id, parse_mode="Markdown", reply_markup=back_btn())
