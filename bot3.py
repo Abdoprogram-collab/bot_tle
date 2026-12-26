@@ -66,25 +66,40 @@ def is_subscribed(uid):
         print(f"خطأ في التحقق من الاشتراك: {e}")
         return False
 
-async def solve_platform(student_code, password, platform_url):
+async def solve_platform(student_code, password, platform_url, chat_id=None, message_id=None):
+    def update_status(text):
+        if chat_id and message_id:
+            try:
+                bot.edit_message_text(text, chat_id, message_id, parse_mode="Markdown")
+            except Exception:
+                pass
+
     if not model:
         return "❌ مفتاح Gemini مش متظبط."
+
+    update_status("⏳ **جاري تشغيل المتصفح...**")
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"])
         try:
             page = await browser.new_page()
+            
+            update_status(f"🌐 **جاري فتح المنصة:**\n`{platform_url}`")
             await page.goto(platform_url, wait_until="networkidle")
+
+            update_status("🔑 **جاري إدخال الكود والباسورد...**")
             await page.fill('input[type="text"]', student_code)
             await page.fill('input[type="password"]', password)
+            
+            update_status("🚪 **جاري الضغط على زر الدخول...**")
             await page.click('button:has-text("Login"), button:has-text("تسجيل الدخول"), button:has-text("يلا بينا"), button:has-text("دخول"), button[type="submit"]')
             await page.wait_for_load_state("networkidle")
-            await page.wait_for_timeout(3000)
+            await page.wait_for_timeout(4000)
 
             solved = 0
-            for _ in range(30):
+            for attempt in range(30):
                 await page.wait_for_timeout(2500)
+                update_status(f"🔄 **جاري فحص الصفحة...**\n✅ تم حل: **{solved}** سؤال")
 
-                # 1. اختيار من متعدد
                 choices = await page.query_selector_all('.choice, .option, [class*="choice"], [class*="option"], button[class*="answer"], .answer-btn, .option-btn')
                 if choices:
                     question_el = await page.query_selector('.question-text, .question, h2, h3, [class*="question"]')
@@ -96,6 +111,7 @@ async def solve_platform(student_code, password, platform_url):
                         except:
                             pass
                     if choices_text:
+                        update_status(f"🤖 **جاري سؤال الذكاء الاصطناعي...**\n(السؤال رقم {solved + 1})")
                         prompt = f"السؤال: {question}\n\nالاختيارات:\n" + "\n".join([f"{chr(65+i)}) {c}" for i, c in enumerate(choices_text)]) + "\n\nاختر الإجابة الصحيحة. اكتب الحرف فقط (A أو B أو C أو D)."
                         resp = await asyncio.to_thread(model.generate_content, prompt)
                         answer_letter = resp.text.strip().upper()[0]
@@ -107,12 +123,13 @@ async def solve_platform(student_code, password, platform_url):
                             if submit:
                                 await submit.click()
                                 solved += 1
+                                update_status(f"✅ **تم حل السؤال رقم {solved}!**\n⏳ جاري الانتقال للسؤال التالي...")
                                 await page.wait_for_timeout(2000)
                                 continue
 
-                # 2. كتابة كود أو إجابة نصية
                 code_el = await page.query_selector('textarea, .code-editor, [class*="code"], input[type="text"]')
                 if code_el:
+                    update_status(f"💻 **جاري حل سؤال برمجي...**\n(تم حل {solved})")
                     body_text = await page.inner_text("body")
                     prompt = f"أجب عن السؤال التالي بإجابة قصيرة فقط بدون شرح:\n{body_text[-1500:]}"
                     resp = await asyncio.to_thread(model.generate_content, prompt)
@@ -122,13 +139,14 @@ async def solve_platform(student_code, password, platform_url):
                     if submit:
                         await submit.click()
                         solved += 1
+                        update_status(f"✅ **تم إرسال كود السؤال رقم {solved}!**")
                         await page.wait_for_timeout(2000)
                         continue
                 break
 
-            return f"✅ تم حل {solved} سؤال على المنصة."
+            return f"✅ **خلصت الجلسة!**\nتم حل **{solved}** سؤال على المنصة."
         except Exception as e:
-            return f"❌ خطأ: {e}"
+            return f"❌ **خطأ أثناء الحل:**\n`{e}`"
         finally:
             await browser.close()
 
@@ -403,7 +421,7 @@ def login_steps(m):
             parse_mode="Markdown",
             reply_markup=back_btn()
         )
-        result_text = asyncio.run(solve_platform(u["code"], password_text, platform_url))
+        result_text = asyncio.run(solve_platform(u["code"], password_text, platform_url, m.chat.id, status_msg.message_id))
         try:
             bot.edit_message_text(result_text, m.chat.id, status_msg.message_id, parse_mode="Markdown", reply_markup=back_btn())
         except Exception:
