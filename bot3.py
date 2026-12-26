@@ -3,7 +3,7 @@ from telebot import types
 from playwright.async_api import async_playwright
 import google.generativeai as genai
 
-TOKEN = "9052387133:AAGJiC14zZzIe0diS0TJv9p6axvd922BGO4"
+TOKEN = "9052387133:AAEo0QwaGP38XaLKVO1KhazJlv2hP1rgZmc"
 ADMIN_ID = 5816094514
 CHANNEL_USERNAME = "@BOTQUREO"
 GROUP_USERNAME = "@QUREOBOT01GROUP"
@@ -83,7 +83,14 @@ async def solve_financial(student_code, password, chat_id=None, message_id=None)
             await page.goto(SPRIX_URL, wait_until="domcontentloaded")
             await page.wait_for_timeout(5000)
 
-            print("=== DEBUG: Page Title:", await page.title(), "URL:", page.url)
+            # === DEBUG: طباعة معلومات الصفحة ===
+            try:
+                print("=== DEBUG: Page Title:", await page.title(), "URL:", page.url)
+                body_dbg = await page.inner_text("body")
+                print("=== DEBUG: Body preview:", body_dbg[:1000])
+            except Exception as e:
+                print("DEBUG error:", e)
+            print("=== END DEBUG ===")
 
             # 1. إدخال بيانات الدخول
             update_status("🔑 **جاري إدخال الكود والباسورد...**")
@@ -128,7 +135,7 @@ async def solve_financial(student_code, password, chat_id=None, message_id=None)
                 await page.wait_for_timeout(2500)
                 update_status(f"🔄 **جاري فحص السؤال...**\n✅ تم حل: **{solved}** سؤال")
 
-                question_data = await page.evaluate('''() => {
+                question_data = await page.evaluate(r'''() => {
                     const bodyText = document.body.innerText;
                     const options = [];
                     document.querySelectorAll('div, button, label').forEach(el => {
@@ -155,11 +162,11 @@ async def solve_financial(student_code, password, chat_id=None, message_id=None)
                 ans_letter = next((ch for ch in raw_ans if ch in "ABCD"), "A")
 
                 update_status(f"🤖 **تم اختيار الإجابة ({ans_letter})...**\n✅ تم حل: **{solved}**")
-                clicked_opt = await page.evaluate('''(letter) => {
+                clicked_opt = await page.evaluate(r'''(letter) => {
                     const all = Array.from(document.querySelectorAll('div, button, label, li'));
                     for (const el of all) {
                         const t = (el.innerText || "").trim();
-                        if (new RegExp('^' + letter + '[\\\\s\\\\)\\\\.\\\\-]').test(t) && t.length < 300) {
+                        if (new RegExp('^' + letter + '[\\s\\)\\.\\-]').test(t) && t.length < 300) {
                             el.click();
                             return t.slice(0, 100);
                         }
