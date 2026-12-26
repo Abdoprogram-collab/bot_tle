@@ -3,7 +3,7 @@ from telebot import types
 from playwright.async_api import async_playwright
 import google.generativeai as genai
 
-TOKEN = "9052387133 :AAGJiC14zZzIe0diS0TJv9p6axvd922BGO4"
+TOKEN = "9052387133:AAGJiC14zZzIe0diS0TJv9p6axvd922BGO4"
 ADMIN_ID = 5816094514
 CHANNEL_USERNAME = "@BOTQUREO"
 GROUP_USERNAME = "@QUREOBOT01GROUP"
