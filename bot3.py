@@ -85,43 +85,43 @@ async def solve_platform(student_code, password, platform_url, chat_id=None, mes
             
             update_status(f"🌐 **جاري فتح المنصة:**\n`{platform_url}`")
             await page.goto(platform_url, wait_until="networkidle")
-            await page.wait_for_timeout(3000)
+            await page.wait_for_timeout(2000)
 
-            # 1. الضغط على زرار الدخول للتعلم (بالإنجليزي أو العربي)
+            # 1. انتظر زرار "Go to Learning Login" واضغط عليه
             try:
                 update_status("🚪 **جاري اختيار بوابة التعلم...**")
-                # البحث عن أي عنصر يحتوي على النص المطلوب
-                clicked = await page.evaluate('''() => {
-                    const elements = Array.from(document.querySelectorAll('a, button, div, span'));
-                    const target = elements.find(el => {
-                        const txt = el.innerText || "";
-                        return txt.includes("Learning Login") || txt.includes("تسجيل الدخول للتعلم");
-                    });
-                    if (target) {
-                        target.click();
-                        return true;
-                    }
-                    return false;
-                }''')
-                if clicked:
-                    await page.wait_for_load_state("networkidle")
+                await page.wait_for_selector('text=Learning Login', timeout=10000)
+                await page.click('text=Learning Login')
+                await page.wait_for_timeout(3000)
+            except Exception:
+                try:
+                    await page.click('text=تسجيل الدخول للتعلم')
                     await page.wait_for_timeout(3000)
-            except Exception as e:
-                print("Learning btn error:", e)
+                except Exception as e:
+                    print("Learning btn error:", e)
 
-            # 2. إدخال الكود والباسورد
+            # 2. استنى صفحة اللوجين تظهر
+            await page.wait_for_timeout(2000)
+
+            # 3. أدخل الكود والباسورد
             update_status("🔑 **جاري إدخال الكود والباسورد...**")
-            await page.wait_for_selector('input[type="text"]', timeout=20000)
-            await page.fill('input[type="text"]', student_code)
-            await page.fill('input[type="password"]', password)
+            await page.wait_for_selector('input[type="text"], input:not([type])', timeout=15000)
+            inputs = await page.query_selector_all('input')
+            text_inputs = [i for i in inputs if (await i.get_attribute('type')) in [None, 'text', 'email', 'number']]
+            pass_inputs = [i for i in inputs if (await i.get_attribute('type')) == 'password']
 
-            # 3. الضغط على زر الدخول
+            if text_inputs:
+                await text_inputs[0].fill(student_code)
+            if pass_inputs:
+                await pass_inputs[0].fill(password)
+
+            # 4. اضغط على زرار Login
             update_status("🚪 **جاري الضغط على زر الدخول...**")
-            await page.click('button:has-text("Login"), button:has-text("تسجيل الدخول"), button:has-text("يلا بينا"), button:has-text("دخول"), button[type="submit"]')
+            await page.click('button:has-text("Login"), button:has-text("تسجيل الدخول"), button[type="submit"]')
             await page.wait_for_load_state("networkidle")
             await page.wait_for_timeout(4000)
 
-            # 4. اختيار المادة (JavaScript / Python)
+            # 5. اختيار المادة (JavaScript / Python)
             update_status("📚 **جاري اختيار المادة...**")
             try:
                 if subject == "py":
@@ -141,7 +141,7 @@ async def solve_platform(student_code, password, platform_url, chat_id=None, mes
             except Exception as e:
                 print("Subject btn error:", e)
 
-            # 5. بدء الدرس
+            # 6. بدء الدرس
             update_status("📖 **جاري فتح الدرس...**")
             try:
                 await page.evaluate('''() => {
@@ -154,7 +154,7 @@ async def solve_platform(student_code, password, platform_url, chat_id=None, mes
             except Exception as e:
                 print("Start btn error:", e)
 
-            # 6. حلقة حل الأسئلة
+            # 7. حلقة حل الأسئلة
             solved = 0
             for attempt in range(30):
                 await page.wait_for_timeout(2500)
