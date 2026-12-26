@@ -87,12 +87,23 @@ async def solve_platform(student_code, password, platform_url, chat_id=None, mes
             await page.goto(platform_url, wait_until="networkidle")
             await page.wait_for_timeout(3000)
 
-            # 1. لو صفحة اختيار البوابة ظهرت، اضغط Learning Login
+            # 1. الضغط على زرار الدخول للتعلم (بالإنجليزي أو العربي)
             try:
-                learning_btn = await page.query_selector('a:has-text("Learning Login"), button:has-text("Learning Login"), a:has-text("تسجيل الدخول للتعلم"), div:has-text("Learning Login")')
-                if learning_btn:
-                    update_status("🚪 **جاري اختيار بوابة التعلم...**")
-                    await learning_btn.click()
+                update_status("🚪 **جاري اختيار بوابة التعلم...**")
+                # البحث عن أي عنصر يحتوي على النص المطلوب
+                clicked = await page.evaluate('''() => {
+                    const elements = Array.from(document.querySelectorAll('a, button, div, span'));
+                    const target = elements.find(el => {
+                        const txt = el.innerText || "";
+                        return txt.includes("Learning Login") || txt.includes("تسجيل الدخول للتعلم");
+                    });
+                    if (target) {
+                        target.click();
+                        return true;
+                    }
+                    return false;
+                }''')
+                if clicked:
                     await page.wait_for_load_state("networkidle")
                     await page.wait_for_timeout(3000)
             except Exception as e:
@@ -100,7 +111,7 @@ async def solve_platform(student_code, password, platform_url, chat_id=None, mes
 
             # 2. إدخال الكود والباسورد
             update_status("🔑 **جاري إدخال الكود والباسورد...**")
-            await page.wait_for_selector('input[type="text"]', timeout=15000)
+            await page.wait_for_selector('input[type="text"]', timeout=20000)
             await page.fill('input[type="text"]', student_code)
             await page.fill('input[type="password"]', password)
 
@@ -114,24 +125,32 @@ async def solve_platform(student_code, password, platform_url, chat_id=None, mes
             update_status("📚 **جاري اختيار المادة...**")
             try:
                 if subject == "py":
-                    subject_btn = await page.query_selector('div:has-text("Python"), a:has-text("Python"), button:has-text("Python")')
+                    await page.evaluate('''() => {
+                        const elements = Array.from(document.querySelectorAll('div, a, button, span'));
+                        const target = elements.find(el => (el.innerText || "").includes("Python"));
+                        if (target) target.click();
+                    }''')
                 else:
-                    subject_btn = await page.query_selector('div:has-text("JavaScript"), a:has-text("JavaScript"), button:has-text("JavaScript")')
-                if subject_btn:
-                    await subject_btn.click()
-                    await page.wait_for_load_state("networkidle")
-                    await page.wait_for_timeout(3000)
+                    await page.evaluate('''() => {
+                        const elements = Array.from(document.querySelectorAll('div, a, button, span'));
+                        const target = elements.find(el => (el.innerText || "").includes("JavaScript"));
+                        if (target) target.click();
+                    }''')
+                await page.wait_for_load_state("networkidle")
+                await page.wait_for_timeout(3000)
             except Exception as e:
                 print("Subject btn error:", e)
 
             # 5. بدء الدرس
             update_status("📖 **جاري فتح الدرس...**")
             try:
-                start_btn = await page.query_selector('button:has-text("ابدأ"), a:has-text("ابدأ"), div:has-text("ابدأ")')
-                if start_btn:
-                    await start_btn.click()
-                    await page.wait_for_load_state("networkidle")
-                    await page.wait_for_timeout(3000)
+                await page.evaluate('''() => {
+                    const elements = Array.from(document.querySelectorAll('button, a, div, span'));
+                    const target = elements.find(el => (el.innerText || "").includes("ابدأ"));
+                    if (target) target.click();
+                }''')
+                await page.wait_for_load_state("networkidle")
+                await page.wait_for_timeout(3000)
             except Exception as e:
                 print("Start btn error:", e)
 
@@ -141,13 +160,11 @@ async def solve_platform(student_code, password, platform_url, chat_id=None, mes
                 await page.wait_for_timeout(2500)
                 update_status(f"🔄 **جاري فحص الصفحة...**\n✅ تم حل: **{solved}** سؤال")
 
-                # محاولة قراءة السؤال والإجابة
                 body_text = await page.inner_text("body")
                 prompt = f"أجب عن السؤال التالي بإجابة قصيرة فقط بدون شرح:\n{body_text[-1500:]}"
                 resp = await asyncio.to_thread(model.generate_content, prompt)
                 answer = resp.text.strip()
 
-                # ندور على خانة إجابة أو محرر كود
                 code_el = await page.query_selector('textarea, .code-editor, [class*="code"], input[type="text"]')
                 if code_el:
                     await code_el.fill(answer)
