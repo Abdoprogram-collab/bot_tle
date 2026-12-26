@@ -85,11 +85,23 @@ async def solve_platform(student_code, password, platform_url, chat_id=None, mes
             
             update_status(f"🌐 **جاري فتح المنصة:**\n`{platform_url}`")
             await page.goto(platform_url, wait_until="networkidle")
+            await page.wait_for_timeout(3000)
+
+            # لو ظهرت صفحة اختيار البوابة، اضغط على Learning Login
+            try:
+                learning_btn = await page.query_selector('a:has-text("Learning Login"), button:has-text("Learning Login"), a:has-text("تسجيل الدخول للتعلم")')
+                if learning_btn:
+                    update_status("🚪 **جاري اختيار بوابة التعلم...**")
+                    await learning_btn.click()
+                    await page.wait_for_load_state("networkidle")
+                    await page.wait_for_timeout(3000)
+            except Exception:
+                pass
 
             update_status("🔑 **جاري إدخال الكود والباسورد...**")
             await page.fill('input[type="text"]', student_code)
             await page.fill('input[type="password"]', password)
-            
+
             update_status("🚪 **جاري الضغط على زر الدخول...**")
             await page.click('button:has-text("Login"), button:has-text("تسجيل الدخول"), button:has-text("يلا بينا"), button:has-text("دخول"), button[type="submit"]')
             await page.wait_for_load_state("networkidle")
