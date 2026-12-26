@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/playwright/python:v1.52.0-noble
+FROM mcr.microsoft.com/playwright/python:v1.66.1-noble
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
