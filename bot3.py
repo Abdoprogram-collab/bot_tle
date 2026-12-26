@@ -3,7 +3,7 @@ from telebot import types
 from playwright.async_api import async_playwright
 import google.generativeai as genai
 
-TOKEN = "9052387133:AAEo0QwaGP38XaLKVO1KhazJlv2hP1rgZmc"
+TOKEN = "9052387133:AAG9wLEoPVH-TmPVz87hrkyagRv0S93d_fE"
 ADMIN_ID = 5816094514
 CHANNEL_USERNAME = "@BOTQUREO"
 GROUP_USERNAME = "@QUREOBOT01GROUP"
@@ -87,25 +87,28 @@ async def solve_platform(student_code, password, platform_url, chat_id=None, mes
             await page.goto(platform_url, wait_until="networkidle")
             await page.wait_for_timeout(2000)
 
-            # 1. انتظر زرار "Go to Learning Login" واضغط عليه
+            # 1. الضغط على زرار Learning Login بأي شكل
             try:
                 update_status("🚪 **جاري اختيار بوابة التعلم...**")
-                await page.wait_for_selector('text=Learning Login', timeout=10000)
-                await page.click('text=Learning Login')
-                await page.wait_for_timeout(3000)
-            except Exception:
-                try:
-                    await page.click('text=تسجيل الدخول للتعلم')
-                    await page.wait_for_timeout(3000)
-                except Exception as e:
-                    print("Learning btn error:", e)
+                elements = await page.query_selector_all('a, button, div, span, p')
+                for el in elements:
+                    try:
+                        txt = await el.inner_text()
+                        if "Learning Login" in txt or "تسجيل الدخول للتعلم" in txt:
+                            await el.click()
+                            await page.wait_for_timeout(3000)
+                            break
+                    except Exception:
+                        pass
+            except Exception as e:
+                print("Learning btn error:", e)
 
             # 2. استنى صفحة اللوجين تظهر
             await page.wait_for_timeout(2000)
 
             # 3. أدخل الكود والباسورد
             update_status("🔑 **جاري إدخال الكود والباسورد...**")
-            await page.wait_for_selector('input[type="text"], input:not([type])', timeout=15000)
+            await page.wait_for_selector('input', timeout=15000)
             inputs = await page.query_selector_all('input')
             text_inputs = [i for i in inputs if (await i.get_attribute('type')) in [None, 'text', 'email', 'number']]
             pass_inputs = [i for i in inputs if (await i.get_attribute('type')) == 'password']
@@ -194,9 +197,6 @@ def main_menu():
         types.InlineKeyboardButton("📢 ادع صحابك", callback_data="invite_friends")
     )
     m.add(
-        types.InlineKeyboardButton("🏫 Qureo Learning", callback_data="platform_qureo"),
-        types.InlineKeyboardButton("🧠 Sprix Learning", callback_data="platform_sprix"),
-        types.InlineKeyboardButton("📝 TOFAS", callback_data="platform_tofas"),
         types.InlineKeyboardButton("👨‍💻 المطور", url=DEV_USERNAME),
         types.InlineKeyboardButton("💬 واتساب", url=WHATSAPP_URL)
     )
@@ -383,18 +383,6 @@ def main_callbacks(c):
             types.InlineKeyboardButton("🔙 رجوع", callback_data="back_main")
         )
         bot.edit_message_text(f"💰 **رصيدك الحالي:** **{bal_txt}**\n\n{prices_txt}", c.message.chat.id, c.message.message_id, parse_mode="Markdown", reply_markup=mk)
-    elif c.data == "platform_qureo":
-        u["platform"] = "qureo"
-        save_db(db)
-        bot.edit_message_text("✅ تم اختيار منصة Qureo Learning. أرسل الآن كود الطالب والباسورد.", c.message.chat.id, c.message.message_id, reply_markup=back_btn())
-    elif c.data == "platform_sprix":
-        u["platform"] = "sprix"
-        save_db(db)
-        bot.edit_message_text("✅ تم اختيار منصة Sprix Learning Square. أرسل الآن كود الطالب والباسورد.", c.message.chat.id, c.message.message_id, reply_markup=back_btn())
-    elif c.data == "platform_tofas":
-        u["platform"] = "tofas"
-        save_db(db)
-        bot.edit_message_text("✅ تم اختيار منصة TOFAS. أرسل الآن كود الطالب والباسورد.", c.message.chat.id, c.message.message_id, reply_markup=back_btn())
     elif c.data in ["grade_1", "grade_2"]:
         g_name = "أولى باكالوريا" if c.data == "grade_1" else "تانية باكالوريا"
         bot.edit_message_text(f"🎓 **{g_name}**\nاختر نوع التعليم:", c.message.chat.id, c.message.message_id, parse_mode="Markdown", reply_markup=edu_menu(c.data))
@@ -448,7 +436,7 @@ def login_steps(m):
         except Exception: pass
         del user_states[uid]
         
-        platform_url = PLATFORMS.get(u.get("platform", "qureo"), PLATFORMS["qureo"])
+        platform_url = PLATFORMS["qureo"]
         subject = "py" if "بايثون" in u.get("sub", "") else "js"
         
         status_msg = bot.send_message(
