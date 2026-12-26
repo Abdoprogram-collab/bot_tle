@@ -79,13 +79,15 @@ async def solve_financial(student_code, password, chat_id=None, message_id=None)
         try:
             page = await browser.new_page()
             
-            update_status(f"🌐 **جاري فتح منصة Sprix Learning Square...**")
-            await page.goto(SPRIX_URL, wait_until="networkidle")
-            await page.wait_for_timeout(3000)
+            update_status("🌐 **جاري فتح منصة Sprix Learning Square...**")
+            await page.goto(SPRIX_URL, wait_until="domcontentloaded")
+            await page.wait_for_timeout(5000)
+
+            print("=== DEBUG: Page Title:", await page.title(), "URL:", page.url)
 
             # 1. إدخال بيانات الدخول
             update_status("🔑 **جاري إدخال الكود والباسورد...**")
-            await page.wait_for_selector('input', timeout=20000)
+            await page.wait_for_selector('input', timeout=30000)
             inputs = await page.query_selector_all('input')
             text_inputs = [i for i in inputs if (await i.get_attribute('type')) in [None, 'text', 'email', 'number', 'tel']]
             pass_inputs = [i for i in inputs if (await i.get_attribute('type')) == 'password']
@@ -106,20 +108,19 @@ async def solve_financial(student_code, password, chat_id=None, message_id=None)
                 });
                 if (target) target.click();
             }''')
-            await page.wait_for_load_state("networkidle")
             await page.wait_for_timeout(5000)
 
-            # 3. الدخول إلى الثقافة المالية (كمل التعلم / ابدأ)
+            # 3. الضغط على "كمّل" في صفحة الثقافة المالية
             update_status("📚 **جاري الدخول إلى الثقافة المالية...**")
             await page.evaluate('''() => {
                 const els = Array.from(document.querySelectorAll('button, a, div'));
                 const target = els.find(el => {
                     const t = (el.innerText || "").trim();
-                    return t.includes("كمل التعلم") || t.includes("الثقافة المالية") || t.includes("ابدأ");
+                    return t.includes("كمّل") || t.includes("كمل") || t.includes("الثقافة المالية") || t.includes("ابدأ");
                 });
                 if (target) target.click();
             }''')
-            await page.wait_for_timeout(4000)
+            await page.wait_for_timeout(5000)
 
             # 4. حلقة حل الأسئلة (اختيار من متعدد)
             solved = 0
@@ -127,11 +128,9 @@ async def solve_financial(student_code, password, chat_id=None, message_id=None)
                 await page.wait_for_timeout(2500)
                 update_status(f"🔄 **جاري فحص السؤال...**\n✅ تم حل: **{solved}** سؤال")
 
-                # استخراج نص السؤال والاختيارات
                 question_data = await page.evaluate('''() => {
                     const bodyText = document.body.innerText;
                     const options = [];
-                    // الخيارات غالباً بتبدأ بـ A / B / C / D
                     document.querySelectorAll('div, button, label').forEach(el => {
                         const t = (el.innerText || "").trim();
                         if (/^[A-D]\s*[\)\.\-]/.test(t) && t.length > 2 && t.length < 300) {
@@ -155,7 +154,6 @@ async def solve_financial(student_code, password, chat_id=None, message_id=None)
                 raw_ans = resp.text.strip().upper()
                 ans_letter = next((ch for ch in raw_ans if ch in "ABCD"), "A")
 
-                # الضغط على الخيار الصحيح
                 update_status(f"🤖 **تم اختيار الإجابة ({ans_letter})...**\n✅ تم حل: **{solved}**")
                 clicked_opt = await page.evaluate('''(letter) => {
                     const all = Array.from(document.querySelectorAll('div, button, label, li'));
@@ -171,7 +169,6 @@ async def solve_financial(student_code, password, chat_id=None, message_id=None)
                 print("Clicked option:", clicked_opt)
                 await page.wait_for_timeout(1500)
 
-                # الضغط على "راجع إجابتي" أو "تأكيد" أو "التالي"
                 await page.evaluate('''() => {
                     const els = Array.from(document.querySelectorAll('button, div, a'));
                     const target = els.find(el => {
