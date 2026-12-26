@@ -21,11 +21,7 @@ if GEMINI_KEY:
 else:
     model = None
 
-PLATFORMS = {
-    "qureo": "https://me-portal.qureo.education/login",
-    "sprix": "https://spx-learning-square.com",
-    "tofas": "https://sprixportal.jp"
-}
+SPRIX_URL = "https://spx-learning-square.com"
 
 def load_db():
     if os.path.exists(DB_FILE):
@@ -44,7 +40,7 @@ def get_user(uid, user_obj=None):
     name = user_obj.first_name if user_obj else None
     uname = f"@{user_obj.username}" if (user_obj and user_obj.username) else None
     if s not in db["users"]:
-        db["users"][s] = {"name": name or f"مستخدم {s}", "username": uname or "بدون يوزر", "chances": 0, "refs": 0, "grade": "", "edu": "", "sub": "", "code": "", "cost": 1, "platform": "qureo"}
+        db["users"][s] = {"name": name or f"مستخدم {s}", "username": uname or "بدون يوزر", "chances": 0, "refs": 0, "grade": "", "edu": "", "sub": "", "code": "", "cost": 1}
         save_db(db)
     elif user_obj:
         changed = False
@@ -66,7 +62,7 @@ def is_subscribed(uid):
         print(f"خطأ في التحقق من الاشتراك: {e}")
         return False
 
-async def solve_platform(student_code, password, platform_url, chat_id=None, message_id=None, subject="js"):
+async def solve_financial(student_code, password, chat_id=None, message_id=None):
     def update_status(text):
         if chat_id and message_id:
             try:
@@ -83,57 +79,13 @@ async def solve_platform(student_code, password, platform_url, chat_id=None, mes
         try:
             page = await browser.new_page()
             
-            update_status(f"🌐 **جاري فتح المنصة:**\n`{platform_url}`")
-            await page.goto(platform_url, wait_until="networkidle")
-            await page.wait_for_timeout(2000)
+            update_status(f"🌐 **جاري فتح منصة Sprix Learning Square...**")
+            await page.goto(SPRIX_URL, wait_until="networkidle")
+            await page.wait_for_timeout(3000)
 
-            # === طباعة محتوى الصفحة في الـ Logs ===
-            try:
-                body = await page.inner_text("body")
-                print("=== PAGE CONTENT (BEFORE CLICK) ===")
-                print(body[:2000])
-                print("=== END PAGE CONTENT ===")
-            except Exception as e:
-                print("Failed to get body:", e)
-
-            # 1. الضغط على زرار Learning Login بأي طريقة
-            try:
-                update_status("🚪 **جاري اختيار بوابة التعلم...**")
-                for selector in ['a:has-text("Learning Login")', 'button:has-text("Learning Login")', 'div:has-text("Learning Login")', 'span:has-text("Learning Login")', 'text=Learning Login']:
-                    try:
-                        el = await page.query_selector(selector)
-                        if el:
-                            await el.click()
-                            await page.wait_for_timeout(2000)
-                            break
-                    except Exception:
-                        pass
-                inputs = await page.query_selector_all('input')
-                if not inputs:
-                    await page.evaluate('''() => {
-                        const all = Array.from(document.querySelectorAll('*'));
-                        const target = all.find(el => (el.innerText || "").includes("Learning Login"));
-                        if (target) target.click();
-                    }''')
-                    await page.wait_for_timeout(2000)
-            except Exception as e:
-                print("Learning btn error:", e)
-
-            # === طباعة محتوى الصفحة بعد الضغط ===
-            try:
-                body2 = await page.inner_text("body")
-                print("=== PAGE CONTENT (AFTER CLICK) ===")
-                print(body2[:2000])
-                print("=== END PAGE CONTENT 2 ===")
-            except Exception as e:
-                print("Failed to get body2:", e)
-
-            # 2. استنى صفحة اللوجين تظهر
-            await page.wait_for_timeout(2000)
-
-            # 3. أدخل الكود والباسورد
+            # 1. إدخال بيانات الدخول
             update_status("🔑 **جاري إدخال الكود والباسورد...**")
-            await page.wait_for_selector('input', timeout=15000)
+            await page.wait_for_selector('input', timeout=20000)
             inputs = await page.query_selector_all('input')
             text_inputs = [i for i in inputs if (await i.get_attribute('type')) in [None, 'text', 'email', 'number']]
             pass_inputs = [i for i in inputs if (await i.get_attribute('type')) == 'password']
@@ -143,76 +95,98 @@ async def solve_platform(student_code, password, platform_url, chat_id=None, mes
             if pass_inputs:
                 await pass_inputs[0].fill(password)
 
-            # 4. اضغط على زرار Login
+            # 2. الضغط على زرار "يلا بينا!" أو الدخول
             update_status("🚪 **جاري الضغط على زر الدخول...**")
-            await page.click('button:has-text("Login"), button:has-text("تسجيل الدخول"), button[type="submit"]')
+            await page.evaluate('''() => {
+                const btns = Array.from(document.querySelectorAll('button, a, div'));
+                const target = btns.find(el => {
+                    const t = (el.innerText || "").trim();
+                    return t.includes("يلا بينا") || t.includes("تسجيل الدخول") || t.includes("دخول");
+                });
+                if (target) target.click();
+            }''')
             await page.wait_for_load_state("networkidle")
             await page.wait_for_timeout(4000)
 
-            # 5. اختيار المادة (JavaScript / Python)
-            update_status("📚 **جاري اختيار المادة...**")
-            try:
-                if subject == "py":
-                    await page.evaluate('''() => {
-                        const elements = Array.from(document.querySelectorAll('div, a, button, span'));
-                        const target = elements.find(el => (el.innerText || "").includes("Python"));
-                        if (target) target.click();
-                    }''')
-                else:
-                    await page.evaluate('''() => {
-                        const elements = Array.from(document.querySelectorAll('div, a, button, span'));
-                        const target = elements.find(el => (el.innerText || "").includes("JavaScript"));
-                        if (target) target.click();
-                    }''')
-                await page.wait_for_load_state("networkidle")
-                await page.wait_for_timeout(3000)
-            except Exception as e:
-                print("Subject btn error:", e)
+            # 3. الضغط على "كمل التعلم" أو "ابدأ" لو ظهر
+            update_status("📚 **جاري الدخول إلى الثقافة المالية...**")
+            await page.evaluate('''() => {
+                const els = Array.from(document.querySelectorAll('button, a, div'));
+                const target = els.find(el => {
+                    const t = (el.innerText || "").trim();
+                    return t.includes("كمل التعلم") || t.includes("ابدأ") || t.includes("المنهج الدراسي");
+                });
+                if (target) target.click();
+            }''')
+            await page.wait_for_timeout(4000)
 
-            # 6. بدء الدرس
-            update_status("📖 **جاري فتح الدرس...**")
-            try:
-                await page.evaluate('''() => {
-                    const elements = Array.from(document.querySelectorAll('button, a, div, span'));
-                    const target = elements.find(el => (el.innerText || "").includes("ابدأ"));
-                    if (target) target.click();
-                }''')
-                await page.wait_for_load_state("networkidle")
-                await page.wait_for_timeout(3000)
-            except Exception as e:
-                print("Start btn error:", e)
-
-            # 7. حلقة حل الأسئلة
+            # 4. حلقة حل الأسئلة (اختيار من متعدد)
             solved = 0
             for attempt in range(30):
                 await page.wait_for_timeout(2500)
-                update_status(f"🔄 **جاري فحص الصفحة...**\n✅ تم حل: **{solved}** سؤال")
+                update_status(f"🔄 **جاري فحص السؤال...**\n✅ تم حل: **{solved}** سؤال")
 
-                body_text = await page.inner_text("body")
-                prompt = f"أجب عن السؤال التالي بإجابة قصيرة فقط بدون شرح:\n{body_text[-1500:]}"
+                # استخراج نص السؤال والاختيارات
+                question_data = await page.evaluate('''() => {
+                    const bodyText = document.body.innerText;
+                    // محاولة قراءة نص السؤال والخيارات
+                    const options = [];
+                    // البحث عن عناصر الخيارات A, B, C, D
+                    document.querySelectorAll('div, button, label').forEach(el => {
+                        const t = (el.innerText || "").trim();
+                        if (/^[A-D]\s*[\)\.\-]/.test(t) || /^[A-D]\b/.test(t)) {
+                            options.push(t);
+                        }
+                    });
+                    return { body: bodyText.slice(-1500), options: [...new Set(options)].slice(0, 4) };
+                }''')
+
+                options_text = "\n".join(question_data['options']) if question_data['options'] else "استخرج الاختيارات من النص"
+                prompt = f"""هذا سؤال اختيار من متعدد في مادة الثقافة المالية. 
+نص الصفحة/السؤال:
+{question_data['body']}
+
+الاختيارات المتاحة:
+{options_text}
+
+اختر الإجابة الصحيحة. أجب بحرف واحد فقط (A أو B أو C أو D) بدون أي كلام آخر."""
+
                 resp = await asyncio.to_thread(model.generate_content, prompt)
-                answer = resp.text.strip()
+                raw_ans = resp.text.strip().upper()
+                # استخراج أول حرف A-D
+                ans_letter = next((ch for ch in raw_ans if ch in "ABCD"), "A")
 
-                code_el = await page.query_selector('textarea, .code-editor, [class*="code"], input[type="text"]')
-                if code_el:
-                    await code_el.fill(answer)
-                    submit = await page.query_selector('button:has-text("تشغيل الكود"), button:has-text("تنفيذ"), button:has-text("تأكيد"), button:has-text("Submit"), button[type="submit"]')
-                    if submit:
-                        await submit.click()
-                        solved += 1
-                        update_status(f"✅ **تم إرسال الإجابة رقم {solved}!**")
-                        await page.wait_for_timeout(2000)
-                        continue
-                break
+                # الضغط على الخيار الصحيح
+                update_status(f"🤖 **تم اختيار الإجابة ({ans_letter})...**\n✅ تم حل: **{solved}**")
+                clicked_opt = await page.evaluate('''(letter) => {
+                    const all = Array.from(document.querySelectorAll('div, button, label, li'));
+                    // نبحث عن العنصر اللي يبدأ بالحرف أو يحتوي على الحرف كخيار
+                    for (const el of all) {
+                        const t = (el.innerText || "").trim();
+                        if (new RegExp('^' + letter + '[\\\\s\\\\)\\\\.\\\\-]').test(t) || t === letter) {
+                            el.click();
+                            return t.slice(0, 100);
+                        }
+                    }
+                    return null;
+                }''', ans_letter)
+                print("Clicked option:", clicked_opt)
+                await page.wait_for_timeout(1500)
 
-            return f"✅ **خلصت الجلسة!**\nتم حل **{solved}** سؤال على Qureo Learning."
+                # الضغط على "راجع إجابتي" أو "تأكيد إجابتي"
+                await page.evaluate('''() => {
+                    const els = Array.from(document.querySelectorAll('button, div, a'));
+                    const target = els.find(el => {
+                        const t = (el.innerText || "").trim();
+                        return t.includes("راجع إجابتي") || t.includes("تأكيد إجابتي") || t.includes("تأكيد") || t.includes("التالي");
+                    });
+                    if (target) target.click();
+                }''')
+                solved += 1
+                await page.wait_for_timeout(3000)
+
+            return f"✅ **خلصت جلسة الثقافة المالية!**\nتم حل **{solved}** سؤال تقريباً."
         except Exception as e:
-            # حفظ لقطة شاشة عند الخطأ
-            try:
-                await page.screenshot(path="error_screen.png")
-                print("Screenshot saved as error_screen.png")
-            except Exception as e2:
-                print("Failed to save screenshot:", e2)
             return f"❌ **خطأ أثناء الحل:**\n`{e}`"
         finally:
             await browser.close()
@@ -220,11 +194,12 @@ async def solve_platform(student_code, password, platform_url, chat_id=None, mes
 def main_menu():
     m = types.InlineKeyboardMarkup(row_width=2)
     m.add(
+        types.InlineKeyboardButton("💰 الثقافة المالية", callback_data="fin_culture"),
         types.InlineKeyboardButton("🎓 أولى باكالوريا", callback_data="grade_1"),
         types.InlineKeyboardButton("🎓 تانية باكالوريا", callback_data="grade_2"),
         types.InlineKeyboardButton("👤 حسابي", callback_data="my_account"),
         types.InlineKeyboardButton("📝 امتحان توفاس", callback_data="exam_tofas"),
-        types.InlineKeyboardButton("💰 رصيد", callback_data="my_balance"),
+        types.InlineKeyboardButton("💵 رصيد", callback_data="my_balance"),
         types.InlineKeyboardButton("📢 ادع صحابك", callback_data="invite_friends")
     )
     m.add(
@@ -269,10 +244,10 @@ def edu_menu(g):
 
 def sub_menu(g, e):
     m = types.InlineKeyboardMarkup(row_width=1)
+    m.add(types.InlineKeyboardButton("💰 ثقافة مالية", callback_data=f"sub_{g}_{e}_fin"))
     m.add(types.InlineKeyboardButton("📜 جافا اسكربت", callback_data=f"sub_{g}_{e}_js"))
     if g == "grade_2":
         m.add(
-            types.InlineKeyboardButton("💰 ثقافة مالية", callback_data=f"sub_{g}_{e}_fin"),
             types.InlineKeyboardButton("🐍 بايثون", callback_data=f"sub_{g}_{e}_py"),
             types.InlineKeyboardButton("📚 كل المواد", callback_data=f"sub_{g}_{e}_all")
         )
@@ -386,7 +361,7 @@ def start_cmd(m):
         )
         return bot.send_message(m.chat.id, "⚠️ اشترك في القناة وانضم للجروب أولاً:", reply_markup=mk)
 
-    bot.send_message(m.chat.id, f"أهلاً بك! 🎓\n💰 رصيدك: **{bal_txt}**\n\nاختر القسم:", parse_mode="Markdown", reply_markup=main_menu())
+    bot.send_message(m.chat.id, f"أهلاً بك! 🎓\n💰 رصيدك: **{bal_txt}**\n\nاختر الخدمة:", parse_mode="Markdown", reply_markup=main_menu())
 
 @bot.callback_query_handler(func=lambda c: True)
 def main_callbacks(c):
@@ -414,6 +389,15 @@ def main_callbacks(c):
             types.InlineKeyboardButton("🔙 رجوع", callback_data="back_main")
         )
         bot.edit_message_text(f"💰 **رصيدك الحالي:** **{bal_txt}**\n\n{prices_txt}", c.message.chat.id, c.message.message_id, parse_mode="Markdown", reply_markup=mk)
+    elif c.data == "fin_culture":
+        cost = 1
+        if u["chances"] < cost and uid != ADMIN_ID:
+            return bot.answer_callback_query(c.id, "❌ رصيدك غير كافٍ!", show_alert=True)
+        u["sub"] = "ثقافة مالية"
+        u["cost"] = cost
+        save_db(db)
+        user_states[uid] = "wait_code"
+        bot.edit_message_text("✅ **تم اختيار الثقافة المالية** (التكلفة: 1 نقطة)\n📝 أرسل الآن **كود الطالب (Login ID)**:", c.message.chat.id, c.message.message_id, parse_mode="Markdown", reply_markup=back_btn())
     elif c.data in ["grade_1", "grade_2"]:
         g_name = "أولى باكالوريا" if c.data == "grade_1" else "تانية باكالوريا"
         bot.edit_message_text(f"🎓 **{g_name}**\nاختر نوع التعليم:", c.message.chat.id, c.message.message_id, parse_mode="Markdown", reply_markup=edu_menu(c.data))
@@ -424,13 +408,7 @@ def main_callbacks(c):
     elif c.data.startswith("sub_grade_") or c.data == "exam_tofas":
         cost = 3 if c.data.endswith("_all") else 1
         if u["chances"] < cost and uid != ADMIN_ID:
-            mk = types.InlineKeyboardMarkup(row_width=1)
-            mk.add(
-                types.InlineKeyboardButton("👨‍💻 شحن نقط من المطور (تليجرام)", url=DEV_USERNAME),
-                types.InlineKeyboardButton("💬 شحن عبر واتساب", url=WHATSAPP_URL),
-                types.InlineKeyboardButton("🔙 رجوع", callback_data="back_main")
-            )
-            return bot.edit_message_text(f"❌ **لا يوجد رصيد كافٍ!** (رصيدك: {u['chances']} نقطة)\n\n{prices_txt}\n\nتواصل مع المطور لشحن النقط:", c.message.chat.id, c.message.message_id, parse_mode="Markdown", reply_markup=mk)
+            return bot.answer_callback_query(c.id, "❌ رصيدك غير كافٍ!", show_alert=True)
         if c.data == "exam_tofas": u["grade"], u["edu"], u["sub"], t = "امتحان توفاس", "", "", "امتحان توفاس"
         else:
             p = c.data.split("_")
@@ -441,7 +419,6 @@ def main_callbacks(c):
         bot.edit_message_text(f"✅ تم اختيار: **{t}** (التكلفة: {cost} نقطة)\n📝 أرسل الآن **كود الطالب**:", c.message.chat.id, c.message.message_id, parse_mode="Markdown", reply_markup=back_btn())
     elif c.data == "my_account":
         d = u["grade"] or "غير محدد"
-        if u["edu"]: d += f" ({u['edu']})"
         if u["sub"]: d += f" - {u['sub']}"
         bot.edit_message_text(f"👤 **حسابك:**\n🆔 الآيدي: `{uid}`\n💰 النقط: **{bal_txt}**\n👥 الدعوات: **{u['refs']}**\n🎓 القسم: {d}\n🔢 الكود: `{u['code'] or 'لا يوجد'}`", c.message.chat.id, c.message.message_id, parse_mode="Markdown", reply_markup=back_btn())
     elif c.data == "invite_friends":
@@ -462,21 +439,19 @@ def login_steps(m):
         if uid != ADMIN_ID: u["chances"] -= cost
         save_db(db)
         bal_txt = "لا نهائي ♾️" if uid == ADMIN_ID else f"{u['chances']} نقطة"
-        sec = u["grade"] + (f" ({u['edu']})" if u["edu"] else "") + (f" - {u['sub']}" if u["sub"] else "")
+        sec = u["sub"] or "الثقافة المالية"
         try: bot.delete_message(m.chat.id, m.message_id)
         except Exception: pass
         del user_states[uid]
         
-        platform_url = PLATFORMS["qureo"]
-        subject = "py" if "بايثون" in u.get("sub", "") else "js"
-        
         status_msg = bot.send_message(
             m.chat.id,
-            f"✅ **تم استلام بياناتك وحذف الباسورد!**\n📚 القسم: {sec}\n🔢 كود الطالب: `{u['code']}`\n💰 المتبقي: **{bal_txt}**\n⏳ جاري الدخول إلى المنصة وحل الأسئلة...",
+            f"✅ **تم استلام بياناتك!**\n📚 القسم: {sec}\n🔢 كود الطالب: `{u['code']}`\n💰 المتبقي: **{bal_txt}**\n⏳ جاري الدخول إلى منصة Sprix وحل الأسئلة...",
             parse_mode="Markdown",
             reply_markup=back_btn()
         )
-        result_text = asyncio.run(solve_platform(u["code"], password_text, platform_url, m.chat.id, status_msg.message_id, subject))
+        # تشغيل محلل الثقافة المالية
+        result_text = asyncio.run(solve_financial(u["code"], password_text, m.chat.id, status_msg.message_id))
         try:
             bot.edit_message_text(result_text, m.chat.id, status_msg.message_id, parse_mode="Markdown", reply_markup=back_btn())
         except Exception:
