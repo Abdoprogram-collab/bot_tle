@@ -3,7 +3,7 @@ from telebot import types
 from playwright.async_api import async_playwright
 import google.generativeai as genai
 
-TOKEN = "9052387133:AAEo0QwaGP38XaLKVO1KhazJlv2hP1rgZmc"
+TOKEN = "9052387133:AAG9wLEoPVH-TmPVz87hrkyagRv0S93d_fE"
 ADMIN_ID = 5816094514
 CHANNEL_USERNAME = "@BOTQUREO"
 GROUP_USERNAME = "@QUREOBOT01GROUP"
@@ -87,19 +87,27 @@ async def solve_platform(student_code, password, platform_url, chat_id=None, mes
             await page.goto(platform_url, wait_until="networkidle")
             await page.wait_for_timeout(2000)
 
-            # 1. الضغط على زرار Learning Login بأي شكل
+            # 1. الضغط على زرار Learning Login بأي طريقة
             try:
                 update_status("🚪 **جاري اختيار بوابة التعلم...**")
-                elements = await page.query_selector_all('a, button, div, span, p')
-                for el in elements:
+                for selector in ['a:has-text("Learning Login")', 'button:has-text("Learning Login")', 'div:has-text("Learning Login")', 'span:has-text("Learning Login")', 'text=Learning Login']:
                     try:
-                        txt = await el.inner_text()
-                        if "Learning Login" in txt or "تسجيل الدخول للتعلم" in txt:
+                        el = await page.query_selector(selector)
+                        if el:
                             await el.click()
-                            await page.wait_for_timeout(3000)
+                            await page.wait_for_timeout(2000)
                             break
                     except Exception:
                         pass
+                # لو لسه مفيش input، نجرب نضغط على أي عنصر فيه الكلمة
+                inputs = await page.query_selector_all('input')
+                if not inputs:
+                    await page.evaluate('''() => {
+                        const all = Array.from(document.querySelectorAll('*'));
+                        const target = all.find(el => (el.innerText || "").includes("Learning Login"));
+                        if (target) target.click();
+                    }''')
+                    await page.wait_for_timeout(2000)
             except Exception as e:
                 print("Learning btn error:", e)
 
